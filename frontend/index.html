@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Retirement Modeler</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+  <script src="app.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <style>
+    [x-cloak] { display: none !important; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased" x-data="retirementApp()" x-cloak>
+  <div class="max-w-7xl mx-auto px-4 py-6 space-y-6">
+    <!-- Header -->
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-800 pb-4">
+      <div>
+        <h1 class="text-2xl font-bold tracking-tight text-white">Retirement Modeler</h1>
+        <p class="text-sm text-slate-400" x-text="scenario.scenario_name"></p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          @click="runAllSimulations()"
+          :disabled="loading"
+          class="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold px-4 py-2 rounded-lg transition cursor-pointer"
+        >
+          <span x-text="loading ? 'Running...' : 'Run Simulation'"></span>
+        </button>
+        <button
+          type="button"
+          @click="openAiModal()"
+          class="bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold px-3 py-2 rounded-lg transition cursor-pointer"
+        >
+          AI Prompt
+        </button>
+        <button
+          type="button"
+          @click="exportJson()"
+          class="bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm px-3 py-2 rounded-lg border border-slate-700 cursor-pointer"
+        >
+          Export JSON
+        </button>
+        <label class="bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm px-3 py-2 rounded-lg border border-slate-700 cursor-pointer">
+          Import JSON
+          <input type="file" accept=".json" @change="importJson($event)" class="hidden" />
+        </label>
+      </div>
+    </header>
+
+    <!-- Error Banner -->
+    <div x-show="errorMessage" class="bg-rose-950/70 border border-rose-800 text-rose-200 px-4 py-2.5 rounded-lg text-sm" x-text="errorMessage"></div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Left Sidebar: Controls -->
+      <aside class="lg:col-span-4 space-y-4">
+        <!-- Core Parameters -->
+        <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+          <h2 class="text-sm font-semibold text-slate-200 uppercase tracking-wider">Core Assumptions</h2>
+          <div class="grid grid-cols-2 gap-3 text-xs">
+            <label class="space-y-1">
+              <span class="text-slate-400">Current Age</span>
+              <input type="number" x-model.number="scenario.parameters.current_age" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-slate-400">Retirement Age</span>
+              <input type="number" x-model.number="scenario.parameters.retirement_age" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-slate-400">End Age</span>
+              <input type="number" x-model.number="scenario.parameters.end_age" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-slate-400">Base Year</span>
+              <input type="number" x-model.number="scenario.parameters.base_calendar_year" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100" />
+            </label>
+            <label class="space-y-1 col-span-2">
+              <span class="text-slate-400">Annual Living Expenses ($)</span>
+              <input type="number" step="1000" x-model.number="scenario.parameters.annual_living_expenses" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-slate-400">Default Return (0.07)</span>
+              <input type="number" step="0.005" x-model.number="scenario.parameters.default_return_rate" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-slate-400">Inflation Rate (0.025)</span>
+              <input type="number" step="0.005" x-model.number="scenario.parameters.inflation_rate" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100" />
+            </label>
+          </div>
+        </section>
+
+        <!-- Spending Phases (Go-Go / Slow-Go / No-Go) -->
+        <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3" x-show="scenario.parameters.spending_phases">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-slate-200 uppercase tracking-wider">Spending Phases</h2>
+            <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+              <input type="checkbox" x-model="scenario.parameters.spending_phases.enabled" class="accent-emerald-500 rounded" />
+              <span>Enable</span>
+            </label>
+          </div>
+
+          <div x-show="scenario.parameters.spending_phases.enabled" class="space-y-2.5 text-xs">
+            <!-- Go-Go -->
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-2.5 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-semibold text-emerald-400">Go-Go Years</span>
+                <label class="flex items-center gap-1 text-slate-400 cursor-pointer">
+                  <input type="checkbox" x-model="scenario.parameters.spending_phases.go_go.enabled" class="accent-emerald-500" /> Active
+                </label>
+              </div>
+              <div class="grid grid-cols-5 gap-1.5">
+                <label>
+                  <span class="text-[10px] text-slate-500">Start</span>
+                  <input type="number" x-model.number="scenario.parameters.spending_phases.go_go.start_age" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                </label>
+                <label>
+                  <span class="text-[10px] text-slate-500">End</span>
+                  <input type="number" x-model.number="scenario.parameters.spending_phases.go_go.end_age" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                </label>
+                <label>
+                  <span class="text-[10px] text-slate-500">Mult (x)</span>
+                  <input type="number" step="0.05" x-model.number="scenario.parameters.spending_phases.go_go.spending_multiplier" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                </label>
+                <label>
+                  <span class="text-[10px] text-slate-500">Drift</span>
+                  <input type="number" step="0.005" x-model.number="scenario.parameters.spending_phases.go_go.real_annual_drift" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                </label>
+                <label>
+                  <span class="text-[10px] text-slate-500">Health $</span>
+                  <input type="number" step="1000" x-model.number="scenario.parameters.spending_phases.go_go.healthcare_buffer_annual" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                </label>
+              </div>
+            </div>
+
+            <!-- Slow-Go -->
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-2.5 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-semibold text-amber-400">Slow-Go Years</span>
+                <label class="flex items-center gap-1 text-slate-400 cursor-pointer">
+                  <input type="checkbox" x-model="scenario.parameters.spending_phases.slow_go.enabled" class="accent-amber-500" /> Active
+                </label>
+              </div>
+              <div class="grid grid-cols-5 gap-1.5">
+                <label>
+                  <span class="text-[10px] text-slate-500">Start</span>
+                  <input type="number" x-model.number="scenario.parameters.spending_phases.slow_go.start_age" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                </label>
+                <label>
+                  <span class="text-[10px] text-slate-500">End</span>
+                  <input type="number" x-model.number="scenario.parameters.spending_phases.slow_go.end_age" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                </label>
+                <label>
+                  <span class="text-[10px] text-slate-500">Mult (x)</span>
+                  <input type="number" step="0.05" x-model.number="scenario.parameters.spending_phases.slow_go.spending_multiplier" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                </label>
+                <label>
+                  <span class="text-[10px] text-slate-500">Drift</span>
+                  <input type="number" step="0.005" x-model.number="scenario.parameters.spending_phases.slow_go.real_annual_drift" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                </label>
+                <label>
+                  <span class="text-[10px] text-slate-500">Health $</span>
+                  <input type="number" step="1000" x-model.number="scenario.parameters.spending_phases.slow_go.healthcare_buffer_annual" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                </label>
+              </div>
+            </div>
+
+            <!-- No-Go -->
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-2.5 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="font-semibold text-rose-400">No-Go Years</span>
+                <label class="flex items-center gap-1 text-slate-400 cursor-pointer">
+                  <input type="checkbox" x-model="scenario.parameters.spending_phases.no_go.enabled" class="accent-rose-500" /> Active
+                </label>
+              </div>
+              <div class="grid grid-cols-5 gap-1.5">
+                <label>
+                  <span class="text-[10px] text-slate-500">Start</span>
+                  <input type="number" x-model.number="scenario.parameters.spending_phases.no_go.start_age" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                </label>
+                <label>
+                  <span class="text-[10px] text-slate-500">End</span>
+                  <input type="number" x-model.number="scenario.parameters.spending_phases.no_go.end_age" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                </label>
+                <label>
+                  <span class="text-[10px] text-slate-500">Mult (x)</span>
+                  <input type="number" step="0.05" x-model.number="scenario.parameters.spending_phases.no_go.spending_multiplier" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                </label>
+                <label>
+                  <span class="text-[10px] text-slate-500">Drift</span>
+                  <input type="number" step="0.005" x-model.number="scenario.parameters.spending_phases.no_go.real_annual_drift" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                </label>
+                <label>
+                  <span class="text-[10px] text-slate-500">Health $</span>
+                  <input type="number" step="1000" x-model.number="scenario.parameters.spending_phases.no_go.healthcare_buffer_annual" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                </label>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Accounts -->
+        <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-slate-200 uppercase tracking-wider">Accounts</h2>
+            <button
+              type="button"
+              @click="addAccount()"
+              class="bg-slate-800 hover:bg-slate-700 text-emerald-400 text-xs font-semibold px-2.5 py-1 rounded border border-slate-700 cursor-pointer"
+            >
+              + Add Account
+            </button>
+          </div>
+
+          <div x-show="scenario.accounts.length === 0" class="text-xs text-slate-500 italic">
+            No accounts loaded yet. Click "+ Add Account" to add one.
+          </div>
+
+          <div class="space-y-2.5 text-xs">
+            <template x-for="(acct, idx) in scenario.accounts" :key="acct.id || idx">
+              <div class="bg-slate-950 border border-slate-800 rounded-lg p-2.5 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <input
+                    type="text"
+                    x-model="acct.name"
+                    placeholder="Account Name"
+                    class="flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100 font-medium"
+                  />
+                  <button
+                    type="button"
+                    @click="scenario.accounts.splice(idx, 1)"
+                    class="text-rose-400 hover:text-rose-300 text-xs px-1.5 py-0.5 cursor-pointer"
+                    title="Remove account"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  <label class="space-y-0.5">
+                    <span class="text-[10px] text-slate-500">Tax Type</span>
+                    <select
+                      x-model="acct.tax_treatment"
+                      class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100"
+                    >
+                      <option value="taxable">Taxable</option>
+                      <option value="tax_deferred">Tax-Deferred</option>
+                      <option value="tax_free">Tax-Free (Roth)</option>
+                    </select>
+                  </label>
+                  <label class="space-y-0.5">
+                    <span class="text-[10px] text-slate-500">Balance ($)</span>
+                    <input
+                      type="number"
+                      step="1000"
+                      x-model.number="acct.balance"
+                      class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100"
+                    />
+                  </label>
+                  <label class="space-y-0.5">
+                    <span class="text-[10px] text-slate-500">Annual Contrib ($)</span>
+                    <input
+                      type="number"
+                      step="500"
+                      x-model.number="acct.annual_contribution"
+                      class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100"
+                    />
+                  </label>
+                  <label class="space-y-0.5">
+                    <span class="text-[10px] text-slate-500">Annual Incr (0.03)</span>
+                    <input
+                      type="number"
+                      step="0.005"
+                      min="0"
+                      max="1"
+                      x-model.number="acct.contribution_growth_rate"
+                      class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100"
+                    />
+                  </label>
+                </div>
+              </div>
+            </template>
+          </div>
+        </section>
+
+        <!-- Income Streams -->
+        <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold text-slate-200 uppercase tracking-wider">Income Streams</h2>
+            <div class="flex gap-1.5">
+              <button
+                type="button"
+                @click="addSocialSecurity()"
+                class="bg-slate-800 hover:bg-slate-700 text-sky-400 text-[11px] font-semibold px-2 py-1 rounded border border-slate-700 cursor-pointer"
+              >
+                + SS
+              </button>
+              <button
+                type="button"
+                @click="addPension()"
+                class="bg-slate-800 hover:bg-slate-700 text-amber-400 text-[11px] font-semibold px-2 py-1 rounded border border-slate-700 cursor-pointer"
+              >
+                + Pension
+              </button>
+            </div>
+          </div>
+
+          <div x-show="scenario.income_streams.length === 0" class="text-xs text-slate-500 italic">
+            No income streams configured.
+          </div>
+
+          <div class="space-y-2.5 text-xs">
+            <template x-for="(inc, idx) in scenario.income_streams" :key="idx">
+              <div class="bg-slate-950 border border-slate-800 rounded-lg p-2.5 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <input
+                    type="text"
+                    x-model="inc.name"
+                    class="flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-100 font-medium"
+                  />
+                  <span class="text-[10px] uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-400" x-text="inc.type === 'social_security' ? 'SS' : 'Pension'"></span>
+                  <button
+                    type="button"
+                    @click="scenario.income_streams.splice(idx, 1)"
+                    class="text-rose-400 hover:text-rose-300 text-xs px-1 cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <!-- Social Security fields -->
+                <div x-show="inc.type === 'social_security'" class="grid grid-cols-3 gap-1.5">
+                  <label class="space-y-0.5">
+                    <span class="text-[10px] text-slate-500">PIA / Mo ($)</span>
+                    <input type="number" step="50" x-model.number="inc.pia_monthly" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                  </label>
+                  <label class="space-y-0.5">
+                    <span class="text-[10px] text-slate-500">FRA</span>
+                    <input type="number" step="0.5" x-model.number="inc.full_retirement_age" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                  </label>
+                  <label class="space-y-0.5">
+                    <span class="text-[10px] text-slate-500">Claim Age</span>
+                    <input type="number" x-model.number="inc.claim_age" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                  </label>
+                </div>
+
+                <!-- Pension fields -->
+                <div x-show="inc.type === 'pension'" class="grid grid-cols-3 gap-1.5">
+                  <label class="space-y-0.5">
+                    <span class="text-[10px] text-slate-500">Monthly ($)</span>
+                    <input type="number" step="50" x-model.number="inc.monthly_benefit" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                  </label>
+                  <label class="space-y-0.5">
+                    <span class="text-[10px] text-slate-500">Start Age</span>
+                    <input type="number" x-model.number="inc.start_age" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                  </label>
+                  <label class="space-y-0.5">
+                    <span class="text-[10px] text-slate-500">COLA (0.02)</span>
+                    <input type="number" step="0.005" x-model.number="inc.cola_rate" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                  </label>
+                </div>
+              </div>
+            </template>
+          </div>
+        </section>
+
+        <!-- Tax & State Schedules -->
+        <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-slate-200 uppercase tracking-wider">Tax & State Schedules</h2>
+            <button
+              type="button"
+              @click="addStateSchedule()"
+              class="bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold px-2 py-1 rounded border border-slate-700 cursor-pointer"
+            >
+              + State
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <label class="space-y-0.5 col-span-2">
+              <span class="text-slate-400">Filing Status</span>
+              <select x-model="scenario.tax_config.filing_status" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100">
+                <option value="single">Single</option>
+                <option value="married_filing_jointly">Married Filing Jointly</option>
+                <option value="head_of_household">Head of Household</option>
+              </select>
+            </label>
+            <label class="space-y-0.5">
+              <span class="text-slate-400">Birth Year</span>
+              <input type="number" x-model.number="scenario.tax_config.birth_year" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100" />
+            </label>
+            <label class="space-y-0.5">
+              <span class="text-slate-400">Gain Ratio (0.5)</span>
+              <input type="number" step="0.05" x-model.number="scenario.tax_config.taxable_account_gain_ratio" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100" />
+            </label>
+          </div>
+
+          <div class="space-y-2 text-xs">
+            <template x-for="(st, idx) in scenario.tax_config.state_schedules" :key="idx">
+              <div class="bg-slate-950 border border-slate-800 rounded-lg p-2 space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <input type="text" x-model="st.state_code" class="w-16 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100 uppercase font-semibold" />
+                  <span class="text-[10px] text-slate-400">Start Year</span>
+                  <input type="number" x-model.number="st.effective_start_year" class="w-20 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                  <button
+                    type="button"
+                    @click="scenario.tax_config.state_schedules.splice(idx, 1)"
+                    class="text-rose-400 hover:text-rose-300 text-xs px-1 cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+                <div class="grid grid-cols-2 gap-1.5">
+                  <label class="space-y-0.5">
+                    <span class="text-[10px] text-slate-500">Tax Rate (e.g. 0.044)</span>
+                    <input type="number" step="0.002" x-model.number="st.effective_rate" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                  </label>
+                  <label class="space-y-0.5">
+                    <span class="text-[10px] text-slate-500">COL Multiplier</span>
+                    <input type="number" step="0.01" x-model.number="st.cost_of_living_multiplier" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+                  </label>
+                </div>
+              </div>
+            </template>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Right Panel: Charts & Optimizers -->
+      <main class="lg:col-span-8 space-y-4">
+        <!-- Tabs -->
+        <div class="flex flex-wrap gap-2">
+          <button
+            type="button"
+            @click="activeTab = 'montecarlo'; $nextTick(() => renderCharts())"
+            :class="activeTab === 'montecarlo' ? 'bg-slate-800 text-emerald-400 border-emerald-500/50' : 'bg-slate-900 text-slate-400 border-slate-800'"
+            class="px-4 py-2 rounded-lg text-sm font-semibold border cursor-pointer"
+          >
+            Monte Carlo
+          </button>
+          <button
+            type="button"
+            @click="activeTab = 'deterministic'; $nextTick(() => renderCharts())"
+            :class="activeTab === 'deterministic' ? 'bg-slate-800 text-sky-400 border-sky-500/50' : 'bg-slate-900 text-slate-400 border-slate-800'"
+            class="px-4 py-2 rounded-lg text-sm font-semibold border cursor-pointer"
+          >
+            Deterministic
+          </button>
+          <button
+            type="button"
+            @click="activeTab = 'optimizers'"
+            :class="activeTab === 'optimizers' ? 'bg-slate-800 text-amber-400 border-amber-500/50' : 'bg-slate-900 text-slate-400 border-slate-800'"
+            class="px-4 py-2 rounded-lg text-sm font-semibold border cursor-pointer"
+          >
+            Optimizers
+          </button>
+        </div>
+
+        <!-- Monte Carlo Tab -->
+        <section x-show="activeTab === 'montecarlo'" class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold text-slate-200 uppercase tracking-wider">Monte Carlo Projection</h2>
+            <div class="flex items-center gap-3 text-xs">
+              <label class="flex items-center gap-1 text-slate-400">
+                Trials
+                <input type="number" step="100" x-model.number="mcSettings.num_trials" class="w-20 bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+              </label>
+              <label class="flex items-center gap-1 text-slate-400">
+                Infl Vol
+                <input type="number" step="0.002" x-model.number="mcSettings.inflation_volatility" class="w-16 bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+              </label>
+            </div>
+          </div>
+          <div class="relative h-80 w-full">
+            <canvas id="mcChart"></canvas>
+          </div>
+          <div x-show="mcResult" class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+              <div class="text-slate-400">Success Rate</div>
+              <div class="text-lg font-bold text-emerald-400" x-text="mcResult ? (mcResult.probability_of_success * 100).toFixed(1) + '%' : '--'"></div>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+              <div class="text-slate-400">Median Ending (P50)</div>
+              <div class="text-lg font-bold text-slate-100" x-text="mcResult ? formatCurrency(mcResult.median_terminal_portfolio) : '--'"></div>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+              <div class="text-slate-400">P10 Ending</div>
+              <div class="text-lg font-bold text-rose-400" x-text="mcResult ? formatCurrency(mcResult.p10_terminal_portfolio) : '--'"></div>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+              <div class="text-slate-400">P90 Ending</div>
+              <div class="text-lg font-bold text-sky-400" x-text="mcResult ? formatCurrency(mcResult.p90_terminal_portfolio) : '--'"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Deterministic Tab -->
+        <section x-show="activeTab === 'deterministic'" class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-4">
+          <h2 class="text-sm font-semibold text-slate-200 uppercase tracking-wider">Deterministic Account Balances</h2>
+          <div class="relative h-80 w-full">
+            <canvas id="detChart"></canvas>
+          </div>
+          <div x-show="detResult" class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+              <div class="text-slate-400">Terminal Portfolio</div>
+              <div class="text-lg font-bold text-sky-400" x-text="detResult ? formatCurrency(detResult.terminal_portfolio) : '--'"></div>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+              <div class="text-slate-400">Lifetime Taxes</div>
+              <div class="text-lg font-bold text-amber-400" x-text="detResult ? formatCurrency(detResult.lifetime_taxes) : '--'"></div>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+              <div class="text-slate-400">Shortfall Years</div>
+              <div class="text-lg font-bold" :class="detResult && detResult.shortfall_years > 0 ? 'text-rose-400' : 'text-emerald-400'" x-text="detResult ? detResult.shortfall_years : '--'"></div>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+              <div class="text-slate-400">Peak Fed Bracket</div>
+              <div class="text-lg font-bold text-slate-100" x-text="peakMarginalBracket()"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Optimizers Tab -->
+        <section x-show="activeTab === 'optimizers'" class="space-y-4">
+          <!-- Max Income Optimizer -->
+          <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+            <h2 class="text-sm font-semibold text-amber-400 uppercase tracking-wider">Max Sustainable Spending Optimizer</h2>
+            <div class="flex flex-wrap items-center gap-3 text-xs">
+              <label class="flex items-center gap-2 text-slate-300">
+                Target Confidence (0–1):
+                <input type="number" step="0.05" min="0.5" max="0.99" x-model.number="optIncomeConfidence" class="w-20 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100" />
+              </label>
+              <button
+                type="button"
+                @click="runMaxIncomeOpt()"
+                :disabled="optimizing"
+                class="bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
+              >
+                <span x-text="optimizing ? 'Optimizing...' : 'Find Max Spending'"></span>
+              </button>
+            </div>
+            <div x-show="maxIncomeResult" class="bg-slate-950 border border-slate-800 rounded-lg p-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+              <div>
+                <span class="text-slate-400">Optimal Annual Spending:</span>
+                <strong class="text-emerald-400 ml-1" x-text="maxIncomeResult ? formatCurrency(maxIncomeResult.optimal_annual_spending) : '--'"></strong>
+              </div>
+              <button
+                type="button"
+                @click="applyOptimalSpending()"
+                class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-3 py-1.5 rounded cursor-pointer"
+              >
+                Apply to Scenario
+              </button>
+            </div>
+          </div>
+
+          <!-- Roth Conversion Optimizer -->
+          <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+            <h2 class="text-sm font-semibold text-sky-400 uppercase tracking-wider">Roth Conversion Optimizer</h2>
+            <div class="flex flex-wrap items-center gap-3 text-xs">
+              <label class="flex items-center gap-2 text-slate-300">
+                Heir Marginal Tax Rate:
+                <input type="number" step="0.02" min="0" max="0.5" x-model.number="heirTaxRate" class="w-20 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100" />
+              </label>
+              <button
+                type="button"
+                @click="runRothOpt()"
+                :disabled="optimizing"
+                class="bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
+              >
+                <span x-text="optimizing ? 'Optimizing...' : 'Optimize Roth Conversions'"></span>
+              </button>
+            </div>
+            <div x-show="rothResult" class="space-y-2 text-xs">
+              <div class="bg-slate-950 border border-slate-800 rounded-lg p-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span class="text-slate-400">Recommended Bracket Ceiling:</span>
+                  <strong class="text-sky-400 ml-1" x-text="rothResult ? (rothResult.recommended_bracket_ceiling === 0 ? 'None (0%)' : (rothResult.recommended_bracket_ceiling * 100).toFixed(0) + '%') : '--'"></strong>
+                </div>
+                <div>
+                  <span class="text-slate-400">Heir Wealth Gain vs Baseline:</span>
+                  <strong class="text-emerald-400 ml-1" x-text="rothResult ? formatCurrency(rothResult.net_heir_wealth_gain_vs_baseline) : '--'"></strong>
+                </div>
+              </div>
+              <div class="overflow-x-auto bg-slate-950 border border-slate-800 rounded-lg">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="border-b border-slate-800 text-slate-400">
+                      <th class="px-3 py-2">Bracket</th>
+                      <th class="px-3 py-2 text-right">Owner Taxes</th>
+                      <th class="px-3 py-2 text-right">Heir Taxes</th>
+                      <th class="px-3 py-2 text-right">Combined Taxes</th>
+                      <th class="px-3 py-2 text-right">Net Heir Wealth</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <template x-for="ev in (rothResult ? rothResult.evaluations : [])" :key="ev.target_bracket_ceiling">
+                      <tr class="border-b border-slate-900 last:border-0" :class="rothResult && ev.target_bracket_ceiling === rothResult.recommended_bracket_ceiling ? 'bg-sky-950/40 text-white' : 'text-slate-300'">
+                        <td class="px-3 py-1.5 font-medium" x-text="ev.target_bracket_ceiling === 0 ? 'Baseline (0%)' : (ev.target_bracket_ceiling * 100).toFixed(0) + '%'"></td>
+                        <td class="px-3 py-1.5 text-right" x-text="formatCurrency(ev.lifetime_owner_taxes)"></td>
+                        <td class="px-3 py-1.5 text-right" x-text="formatCurrency(ev.estimated_heir_taxes)"></td>
+                        <td class="px-3 py-1.5 text-right" x-text="formatCurrency(ev.combined_lifetime_taxes)"></td>
+                        <td class="px-3 py-1.5 text-right font-semibold" x-text="formatCurrency(ev.terminal_after_tax_heir_wealth)"></td>
+                      </tr>
+                    </template>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- AI Prompt Modal -->
+    <div x-show="aiModalOpen" class="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
+      <div class="bg-slate-900 border border-slate-700 rounded-xl max-w-2xl w-full p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="text-base font-bold text-white">Export Scenario as AI Prompt</h3>
+          <button type="button" @click="aiModalOpen = false" class="text-slate-400 hover:text-white cursor-pointer">✕</button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <label class="space-y-1">
+            <span class="text-slate-400">Focus</span>
+            <select x-model="aiFocus" @change="fetchAiPrompt()" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100">
+              <option value="general_audit">General Audit</option>
+              <option value="roth_conversion">Roth Conversion Strategy</option>
+              <option value="ss_claiming">Social Security Claiming</option>
+              <option value="legacy_tax">Legacy / Heir Tax</option>
+            </select>
+          </label>
+          <label class="flex items-center gap-2 text-slate-300 pt-4 cursor-pointer">
+            <input type="checkbox" x-model="aiAnonymize" @change="fetchAiPrompt()" class="accent-sky-500" />
+            <span>Anonymize Labels</span>
+          </label>
+          <label class="space-y-1 sm:col-span-2">
+            <span class="text-slate-400">Custom Question (Optional)</span>
+            <input type="text" x-model="aiCustomQuestion" @change="fetchAiPrompt()" placeholder="e.g. Should I delay Social Security to 70?" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100" />
+          </label>
+        </div>
+
+        <textarea
+          readonly
+          x-model="aiPromptText"
+          rows="10"
+          class="w-full bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs text-slate-200 font-mono"
+        ></textarea>
+
+        <div class="flex items-center justify-between text-xs">
+          <span class="text-slate-400">Estimated tokens: <strong x-text="aiTokens"></strong></span>
+          <button
+            type="button"
+            @click="copyAiPrompt()"
+            class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-4 py-1.5 rounded-lg cursor-pointer"
+          >
+            <span x-text="copied ? 'Copied!' : 'Copy Prompt'"></span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

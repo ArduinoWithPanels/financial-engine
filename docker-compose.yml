@@ -1,0 +1,19 @@
+services:
+  retirement-api:
+    build: .
+    container_name: retirement-modeling-api
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./app:/workspace/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  retirement-ui:
+    image: nginx:alpine
+    container_name: retirement-modeling-ui
+    ports:
+      - "3000:80"
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+    depends_on:
+      - retirement-api
