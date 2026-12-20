@@ -13,8 +13,9 @@ router = APIRouter(prefix="/api/v1/optimize", tags=["Optimization"])
 @router.post("/max-income", response_model=MaxIncomeResponse)
 def find_max_sustainable_income(payload: MaxIncomeRequest):
     """
-    Solves for the highest inflation-adjusted annual spending that preserves
-    retirement principal at the specified Monte Carlo confidence level.
+    Solves for the highest inflation-adjusted annual spending that meets
+    the target Monte Carlo confidence level for the chosen objective
+    (preserve_principal or avoid_ruin).
     """
     return optimize_max_income(payload)
 

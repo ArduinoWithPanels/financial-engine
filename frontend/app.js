@@ -91,10 +91,15 @@ function retirementApp() {
     mcSettings: {
       num_trials: 1000,
       inflation_volatility: 0.012,
+      random_seed: null,
     },
     detResult: null,
     mcResult: null,
+    optObjective: "preserve_principal",
     optIncomeConfidence: 0.9,
+    optMinSpending: 30000,
+    optMaxSpending: 400000,
+    optScalePhaseOverrides: true,
     maxIncomeResult: null,
     heirTaxRate: 0.24,
     rothResult: null,
@@ -126,6 +131,19 @@ function retirementApp() {
       }
     },
 
+    getMcPayloadSettings() {
+      const rawSeed = this.mcSettings.random_seed;
+      const seed =
+        rawSeed === "" || rawSeed === null || rawSeed === undefined
+          ? null
+          : Number(rawSeed);
+      return {
+        num_trials: Number(this.mcSettings.num_trials) || 1000,
+        inflation_volatility: Number(this.mcSettings.inflation_volatility) || 0,
+        random_seed: Number.isFinite(seed) ? seed : null,
+      };
+    },
+
     async runAllSimulations() {
       if (this.loading) return;
       this.loading = true;
@@ -142,7 +160,7 @@ function retirementApp() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               simulation: this.scenario,
-              mc_settings: this.mcSettings,
+              mc_settings: this.getMcPayloadSettings(),
             }),
           }),
         ]);
@@ -182,8 +200,12 @@ function retirementApp() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             simulation: this.scenario,
-            mc_settings: this.mcSettings,
+            mc_settings: this.getMcPayloadSettings(),
+            objective: this.optObjective,
             target_confidence: this.optIncomeConfidence,
+            min_annual_spending: this.optMinSpending,
+            max_annual_spending: this.optMaxSpending,
+            scale_phase_overrides: this.optScalePhaseOverrides,
           }),
         });
         if (!res.ok) {
@@ -201,9 +223,24 @@ function retirementApp() {
 
     applyOptimalSpending() {
       if (!this.maxIncomeResult) return;
-      this.scenario.parameters.annual_living_expenses = Math.round(
-        this.maxIncomeResult.optimal_annual_spending
-      );
+      const oldSpend = this.scenario.parameters.annual_living_expenses;
+      const newSpend = Math.round(this.maxIncomeResult.optimal_annual_spending);
+      this.scenario.parameters.annual_living_expenses = newSpend;
+      if (
+        this.optScalePhaseOverrides &&
+        oldSpend > 0 &&
+        this.scenario.parameters.spending_phases?.enabled
+      ) {
+        const scale = newSpend / oldSpend;
+        const sp = this.scenario.parameters.spending_phases;
+        ["go_go", "slow_go", "no_go"].forEach((key) => {
+          if (sp[key] && sp[key].annual_budget_override != null) {
+            sp[key].annual_budget_override = Math.round(
+              sp[key].annual_budget_override * scale
+            );
+          }
+        });
+      }
       this.runAllSimulations();
     },
 

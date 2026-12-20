@@ -471,15 +471,25 @@
                 Infl Vol
                 <input type="number" step="0.002" x-model.number="mcSettings.inflation_volatility" class="w-16 bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
               </label>
+              <label class="flex items-center gap-1 text-slate-400" title="Leave blank for random trials, or set e.g. 42 to match optimizer runs">
+                Seed
+                <input type="number" x-model="mcSettings.random_seed" placeholder="auto" class="w-16 bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-slate-100" />
+              </label>
             </div>
           </div>
           <div class="relative h-80 w-full">
             <canvas id="mcChart"></canvas>
           </div>
-          <div x-show="mcResult" class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div x-show="mcResult" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
             <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
               <div class="text-slate-400">Success Rate</div>
               <div class="text-lg font-bold text-emerald-400" x-text="mcResult ? (mcResult.probability_of_success * 100).toFixed(1) + '%' : '--'"></div>
+              <div class="text-[10px] text-slate-500">Never hits $0</div>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+              <div class="text-slate-400">Principal Kept</div>
+              <div class="text-lg font-bold text-teal-400" x-text="mcResult ? (mcResult.principal_preservation_rate * 100).toFixed(1) + '%' : '--'"></div>
+              <div class="text-[10px] text-slate-500">End &ge; Retirement</div>
             </div>
             <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
               <div class="text-slate-400">Median Ending (P50)</div>
@@ -527,32 +537,73 @@
           <!-- Max Income Optimizer -->
           <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
             <h2 class="text-sm font-semibold text-amber-400 uppercase tracking-wider">Max Sustainable Spending Optimizer</h2>
-            <div class="flex flex-wrap items-center gap-3 text-xs">
-              <label class="flex items-center gap-2 text-slate-300">
-                Target Confidence (0–1):
-                <input type="number" step="0.05" min="0.5" max="0.99" x-model.number="optIncomeConfidence" class="w-20 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-100" />
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+              <label class="space-y-1">
+                <span class="text-slate-400">Goal</span>
+                <select x-model="optObjective" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100">
+                  <option value="preserve_principal">Preserve Principal (End &ge; Ret)</option>
+                  <option value="avoid_ruin">Avoid Ruin (Never $0)</option>
+                </select>
+              </label>
+              <label class="space-y-1">
+                <span class="text-slate-400">Target Confidence (0–1)</span>
+                <input type="number" step="0.05" min="0.5" max="0.99" x-model.number="optIncomeConfidence" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-slate-400">Min Spend ($)</span>
+                <input type="number" step="5000" min="0" x-model.number="optMinSpending" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100" />
+              </label>
+              <label class="space-y-1">
+                <span class="text-slate-400">Max Spend ($)</span>
+                <input type="number" step="10000" min="1000" x-model.number="optMaxSpending" class="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100" />
+              </label>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-3 text-xs">
+              <label x-show="scenario.parameters.spending_phases.enabled" class="flex items-center gap-2 text-slate-300 cursor-pointer">
+                <input type="checkbox" x-model="optScalePhaseOverrides" class="accent-amber-500" />
+                <span>Scale phase budget overrides proportionally</span>
               </label>
               <button
                 type="button"
                 @click="runMaxIncomeOpt()"
                 :disabled="optimizing"
-                class="bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
+                class="bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white font-semibold px-3 py-1.5 rounded-lg cursor-pointer ml-auto"
               >
                 <span x-text="optimizing ? 'Optimizing...' : 'Find Max Spending'"></span>
               </button>
             </div>
-            <div x-show="maxIncomeResult" class="bg-slate-950 border border-slate-800 rounded-lg p-3 flex flex-wrap items-center justify-between gap-3 text-sm">
-              <div>
-                <span class="text-slate-400">Optimal Annual Spending:</span>
-                <strong class="text-emerald-400 ml-1" x-text="maxIncomeResult ? formatCurrency(maxIncomeResult.optimal_annual_spending) : '--'"></strong>
+            <div x-show="maxIncomeResult" class="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-3 text-xs">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="text-sm">
+                  <span class="text-slate-400">Optimal Annual Spending:</span>
+                  <strong class="text-emerald-400 ml-1" x-text="maxIncomeResult ? formatCurrency(maxIncomeResult.optimal_annual_spending) : '--'"></strong>
+                </div>
+                <button
+                  type="button"
+                  @click="applyOptimalSpending()"
+                  class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-3 py-1.5 rounded cursor-pointer"
+                >
+                  Apply to Scenario
+                </button>
               </div>
-              <button
-                type="button"
-                @click="applyOptimalSpending()"
-                class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-3 py-1.5 rounded cursor-pointer"
-              >
-                Apply to Scenario
-              </button>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div class="bg-slate-900 border border-slate-800 rounded p-2">
+                  <div class="text-[10px] text-slate-400" x-text="maxIncomeResult && maxIncomeResult.objective === 'avoid_ruin' ? 'Achieved (Avoid Ruin)' : 'Achieved (Principal)'"></div>
+                  <div class="text-sm font-bold text-amber-400" x-text="maxIncomeResult ? (maxIncomeResult.achieved_confidence * 100).toFixed(1) + '%' : '--'"></div>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded p-2">
+                  <div class="text-[10px] text-slate-400">Success Rate</div>
+                  <div class="text-sm font-bold text-emerald-400" x-text="maxIncomeResult ? (maxIncomeResult.probability_of_success * 100).toFixed(1) + '%' : '--'"></div>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded p-2">
+                  <div class="text-[10px] text-slate-400">Principal Kept</div>
+                  <div class="text-sm font-bold text-teal-400" x-text="maxIncomeResult ? (maxIncomeResult.principal_preservation_rate * 100).toFixed(1) + '%' : '--'"></div>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded p-2">
+                  <div class="text-[10px] text-slate-400">Median Ending (P50)</div>
+                  <div class="text-sm font-bold text-slate-100" x-text="maxIncomeResult ? formatCurrency(maxIncomeResult.median_terminal_portfolio) : '--'"></div>
+                </div>
+              </div>
             </div>
           </div>
 

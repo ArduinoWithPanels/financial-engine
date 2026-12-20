@@ -10,19 +10,35 @@ class OptimizationGoal(str, Enum):
     MINIMIZE_BENEFICIARY_TAX = "minimize_beneficiary_tax"
 
 
+class MaxIncomeObjective(str, Enum):
+    PRESERVE_PRINCIPAL = "preserve_principal"
+    AVOID_RUIN = "avoid_ruin"
+
+
 class MaxIncomeRequest(BaseModel):
     simulation: SimulationRequest
     mc_settings: MonteCarloSettings = Field(default_factory=MonteCarloSettings)
+    objective: MaxIncomeObjective = Field(
+        default=MaxIncomeObjective.PRESERVE_PRINCIPAL,
+        description="Metric to satisfy: preserve_principal (terminal >= retirement balance) or avoid_ruin (never hits $0)",
+    )
     target_confidence: float = Field(
-        default=0.90, ge=0.50, le=0.99, description="Required probability that terminal portfolio >= retirement portfolio"
+        default=0.90, ge=0.50, le=0.99, description="Required probability for the selected objective"
     )
     min_annual_spending: float = Field(default=30000.0, ge=0)
     max_annual_spending: float = Field(default=400000.0, gt=0)
+    scale_phase_overrides: bool = Field(
+        default=True,
+        description="When spending phases use annual_budget_override, scale them proportionally with annual_living_expenses",
+    )
 
 
 class MaxIncomeResponse(BaseModel):
+    objective: MaxIncomeObjective = MaxIncomeObjective.PRESERVE_PRINCIPAL
     optimal_annual_spending: float
     achieved_confidence: float
+    probability_of_success: float = 0.0
+    principal_preservation_rate: float = 0.0
     median_terminal_portfolio: float
     iterations_run: int
 

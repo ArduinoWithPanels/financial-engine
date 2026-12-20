@@ -1,5 +1,6 @@
 from copy import deepcopy
 from app.schemas.optimization import (
+    MaxIncomeObjective,
     MaxIncomeRequest,
     MaxIncomeResponse,
     RothConversionRequest,
@@ -13,15 +14,38 @@ from app.engine.deterministic import run_deterministic_simulation
 from app.engine.taxes import get_rmd_start_age
 
 
+def _metric_for_objective(mc_res, objective: MaxIncomeObjective) -> float:
+    if objective == MaxIncomeObjective.AVOID_RUIN:
+        return mc_res.probability_of_success
+    return mc_res.principal_preservation_rate
+
+
+def _apply_candidate_spending(sim, candidate_spend: float, base_spend: float, scale_overrides: bool) -> None:
+    sim.parameters.annual_living_expenses = candidate_spend
+    if scale_overrides and base_spend > 0 and sim.parameters.spending_phases.enabled:
+        scale = candidate_spend / base_spend
+        sp = sim.parameters.spending_phases
+        for phase in (sp.go_go, sp.slow_go, sp.no_go):
+            if phase.annual_budget_override is not None:
+                phase.annual_budget_override = phase.annual_budget_override * scale
+
+
 def optimize_max_income(req: MaxIncomeRequest) -> MaxIncomeResponse:
     """
     Uses binary search over annual_living_expenses to find the maximum sustainable
-    spending level where principal_preservation_rate >= target_confidence.
+    spending level meeting target_confidence for the chosen objective
+    (preserve_principal or avoid_ruin).
     """
     low = req.min_annual_spending
     high = req.max_annual_spending
+    if high < low:
+        low, high = high, low
+
+    base_spend = req.simulation.parameters.annual_living_expenses
     best_spend = low
     best_conf = 0.0
+    best_pos = 0.0
+    best_ppr = 0.0
     best_median_terminal = 0.0
     found_feasible = False
     iterations = 0
@@ -36,16 +60,19 @@ def optimize_max_income(req: MaxIncomeRequest) -> MaxIncomeResponse:
         mid = (low + high) / 2.0
 
         candidate_sim = deepcopy(req.simulation)
-        candidate_sim.parameters.annual_living_expenses = mid
+        _apply_candidate_spending(candidate_sim, mid, base_spend, req.scale_phase_overrides)
 
         mc_res = run_monte_carlo_simulation(
             MonteCarloRequest(simulation=candidate_sim, mc_settings=fixed_mc)
         )
+        metric = _metric_for_objective(mc_res, req.objective)
 
-        if mc_res.principal_preservation_rate >= req.target_confidence:
+        if metric >= req.target_confidence:
             found_feasible = True
             best_spend = mid
-            best_conf = mc_res.principal_preservation_rate
+            best_conf = metric
+            best_pos = mc_res.probability_of_success
+            best_ppr = mc_res.principal_preservation_rate
             best_median_terminal = mc_res.median_terminal_portfolio
             low = mid
         else:
@@ -57,17 +84,22 @@ def optimize_max_income(req: MaxIncomeRequest) -> MaxIncomeResponse:
     if not found_feasible:
         # Report actual metrics at min_annual_spending rather than 0.0
         floor_sim = deepcopy(req.simulation)
-        floor_sim.parameters.annual_living_expenses = req.min_annual_spending
+        _apply_candidate_spending(floor_sim, req.min_annual_spending, base_spend, req.scale_phase_overrides)
         floor_mc = run_monte_carlo_simulation(
             MonteCarloRequest(simulation=floor_sim, mc_settings=fixed_mc)
         )
         best_spend = req.min_annual_spending
-        best_conf = floor_mc.principal_preservation_rate
+        best_conf = _metric_for_objective(floor_mc, req.objective)
+        best_pos = floor_mc.probability_of_success
+        best_ppr = floor_mc.principal_preservation_rate
         best_median_terminal = floor_mc.median_terminal_portfolio
 
     return MaxIncomeResponse(
+        objective=req.objective,
         optimal_annual_spending=round(best_spend, 2),
         achieved_confidence=round(best_conf, 4),
+        probability_of_success=round(best_pos, 4),
+        principal_preservation_rate=round(best_ppr, 4),
         median_terminal_portfolio=round(best_median_terminal, 2),
         iterations_run=iterations,
     )

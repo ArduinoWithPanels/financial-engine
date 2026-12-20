@@ -109,7 +109,7 @@ curl http://localhost:8000/api/v1/health
 | `POST` | `/api/v1/optimize/roth-conversions` | Bracket-filling Roth conversion sweep for after-tax heir wealth |
 | `POST` | `/api/v1/export/ai-prompt` | Formatted CFP review prompt with estimated token count |
 
-> **Note:** When **Spending Phases** are enabled, the `max-income` optimizer searches over `annual_living_expenses`. Any phase using an explicit `annual_budget_override` remains fixed during optimization.
+> **Note:** When **Spending Phases** are enabled, `max-income` defaults to `scale_phase_overrides: true` so any phase with an explicit `annual_budget_override` scales proportionally with `annual_living_expenses`. Set `objective` to `preserve_principal` (default, ending balance ≥ retirement balance) or `avoid_ruin` (never hits `$0`).
 
 ---
 
